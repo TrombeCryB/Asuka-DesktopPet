@@ -1,0 +1,17 @@
+[
+  {
+    "id": "builtin-standing",
+    "nameCn": "驾驶服 · 站立",
+    "file": "c830_00.skel"
+  },
+  {
+    "id": "builtin-cover",
+    "nameCn": "驾驶服 · 掩体",
+    "file": "c830_cover_00.skel"
+  },
+  {
+    "id": "builtin-aim",
+    "nameCn": "驾驶服 · 瞄准",
+    "file": "c830_aim_00.skel"
+  }
+]
