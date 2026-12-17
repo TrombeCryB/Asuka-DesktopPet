@@ -16,7 +16,8 @@ async function texture(bytes: Uint8Array) {
   }
 }
 
-export async function openPortable(data: ModelData, canvas: HTMLCanvasElement) {
+export type FaceInput = (dt: number) => { x: number; y: number; lip: number; speaking: boolean };
+export async function openPortable(data: ModelData, canvas: HTMLCanvasElement, sample: FaceInput) {
   const textures = new Map<string, BaseTexture>();
   let app: Application<HTMLCanvasElement> | undefined;
   let lastAction = '';
@@ -87,12 +88,75 @@ export async function openPortable(data: ModelData, canvas: HTMLCanvasElement) {
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(canvas.parentElement!);
-    app.ticker.add(() => spine?.update(Math.min(0.09, (app?.ticker.deltaMS || 0) / 1000)));
+    const eyes = ['idle_lash_l_ball2', 'idle_lash_r_ball2', 'idle_lash_l_ball1_2', 'idle_lash_r_ball1_2'].map(
+      (n) => spine?.skeleton.findBone(n) as v41.Bone | undefined,
+    );
+    let gx = 0,
+      gy = 0,
+      speaking = false;
+    let speechTrack: ReturnType<Spine['state']['setAnimation']> | undefined;
+    if (spine && names.includes('talk_start')) {
+      const skeleton = spine.skeleton;
+      const update = skeleton.updateWorldTransform.bind(skeleton);
+      skeleton.updateWorldTransform = () => {
+        const saved = eyes.map((b) => b && [b.x, b.y]);
+        for (const b of eyes) {
+          if (b) {
+            b.x += gx * 1.8;
+            b.y += gy * 1.2;
+          }
+        }
+        update();
+        eyes.forEach((b, i) => {
+          const v = saved[i];
+          if (b && v) {
+            b.x = v[0];
+            b.y = v[1];
+          }
+        });
+      };
+    }
+    app.ticker.add(() => {
+      if (!spine) return;
+      const dt = Math.min(0.09, (app?.ticker.deltaMS || 0) / 1000);
+      const face = sample(dt),
+        smooth = 1 - Math.exp(-dt * 10);
+      gx += (face.x - gx) * smooth;
+      gy += (face.y - gy) * smooth;
+      if (names.includes('talk_start') && face.speaking !== speaking) {
+        speaking = face.speaking;
+        if (speaking) speechTrack = spine.state.setAnimation(1, 'talk_start', true);
+        else {
+          spine.state.setAnimation(1, 'talk_end', false);
+          spine.state.addEmptyAnimation(1, 0.06, 0.04);
+          speechTrack = undefined;
+        }
+      }
+      if (speechTrack) speechTrack.alpha = Math.min(1, face.lip * 4.5);
+      spine.update(dt);
+    });
     return {
       names,
       play(name: string, manual = false) {
         if (!spine || (!manual && name === lastAction)) return;
-        const action = names.find((n) => n.toLowerCase() === name.toLowerCase());
+        if (name === 'talk_start' || name === 'talk_end') {
+          if (names.includes(name)) spine.state.setAnimation(1, name, name === 'talk_start');
+          return;
+        }
+        const alias = names.includes('aim_idle')
+          ? 'aim_fire'
+          : names.includes('cover_idle')
+            ? 'cover_reload'
+            : /Angry|Annoyed|Tsundere|Disdain/.test(name)
+              ? 'angry'
+              : /Curious|Surprised|Confused|Embarrassed/.test(name)
+                ? 'surprise'
+                : /Thinking|Focused|Sad|Tired|Sleepy|observe/.test(name)
+                  ? 'think'
+                  : /Determined|Smirk/.test(name)
+                    ? 'go'
+                    : 'action';
+        const action = names.find((n) => n.toLowerCase() === name.toLowerCase()) || names.find((n) => n === alias);
         if (!action) return;
         lastAction = name;
         spine.state.setAnimation(0, action, action === idle);

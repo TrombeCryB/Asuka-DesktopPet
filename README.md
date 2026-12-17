@@ -2,6 +2,16 @@
 
 新世纪福音战士 主题桌面伙伴，支持 macOS Apple Silicon 和 Windows x64。基于 [Project CHRISTINA](https://github.com/TrombeCryB/Project-CHRISTINA/tree/5582b5674769a5d19188a45165057fdc571d4001/07_Desktop_App) 的 Electron、React、P2L 和对话引擎。
 
+### 本地角色包
+
+默认以驾驶服站姿启动，可切换掩体与瞄准动作。支持 WILLE 和海之悲歌两套录音，共 84 条。使用站立骨骼自带的说话轨道，并由音量控制口型。
+
+在项目根目录运行以下命令导入自己的资源。需要 Python 3.10+ 和 ffmpeg。解压目录应包含 art/Asuka、voice 下的两组 WILLE WAV 音频。本地可选字幕文件为 `08_Automation/wille.txt`，每行按录音顺序存放日文和中文，中间用 `|` 分隔。
+
+```sh
+python3 08_Automation/import_character.py "/path/to/明日香_NIKKE"
+```
+
 ### 运行
 
 使用 Node.js 22 和 pnpm 11。进入项目目录后执行
@@ -12,11 +22,11 @@ pnpm install --frozen-lockfile
 pnpm start
 ```
 
-首次启动显示文字卡片。拖动标题可移动窗口，右键打开控制面板。快捷键 Cmd/Ctrl+Alt+Shift+1 切换显示，Cmd/Ctrl+Alt+Shift+2 切换点击穿透。可从系统托盘恢复。
+没有本地角色包时显示文字卡片。拖动角色或卡片标题可移动窗口，右键打开控制面板。快捷键 Cmd/Ctrl+Alt+Shift+1 切换显示，Cmd/Ctrl+Alt+Shift+2 切换点击穿透。可从系统托盘恢复。
 
 ### 模型与声音
 
-项目不含角色模型、角色立绘、录音或权重。请使用自己有权使用的本地文件。模型按路径引用，移除条目不会删除原文件。
+Git 仓库不含角色模型、立绘、录音、字幕包或权重。请使用自己有权使用的本地文件。通过面板导入的模型按路径引用，移除条目不会删除原文件。
 
 - 在「模型」中选择 .p2lrt、PNG、WebP 或 Spine 3.8 / 4.0 / 4.1 的 .skel、.skel.txt、.json。Spine 的同名 .atlas 或 .atlas.txt 和图集列出的纹理须在同一目录。每个骨骼独立导入。动画可在「动作道具」选择。
 - P2L 的表情、视线、口型和手臂随模型参数生效。Spine 播放文件自带动画，静态图片只显示立绘。未集成 Cubism Core。
