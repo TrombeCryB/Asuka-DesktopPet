@@ -1,3 +1,4 @@
+import type { GazeTarget } from './engine/gaze';
 import type { ModelInfo } from '../electron/models';
 import type { openPortable } from './engine/portableModel';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
@@ -49,7 +50,7 @@ export function App() {
   const host = useRef<HTMLDivElement>(null);
   const portable = useRef<Awaited<ReturnType<typeof openPortable>> | undefined>(undefined);
   const loading = useRef(false);
-  const pointer = useRef({ x: 0, y: 0 });
+  const pointer = useRef<GazeTarget>({ x: 0, y: 0 });
   const speech = useRef('');
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [activeModel, setActiveModel] = useState('');
@@ -642,8 +643,8 @@ export function App() {
     })();
 
     // IPC listeners from Electron Main Process
-    const unsubCursor = window.asuka?.onGlobalCursor(({ normX, normY }) => {
-      pointer.current = { x: normX, y: normY };
+    const unsubCursor = window.asuka?.onGlobalCursor(({ normX, normY, cursor }) => {
+      pointer.current = { x: normX, y: normY, cursor };
       motionCtrlRef.current.setGazeTarget(normX, normY);
     });
     const unsubToggle = window.asuka?.onToggleControls(() => setPanelOpen((o) => !o));

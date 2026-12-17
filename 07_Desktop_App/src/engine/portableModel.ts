@@ -1,22 +1,31 @@
+import { Gaze, type GazeTarget } from './gaze';
 import { Application, BaseTexture, Sprite, Texture } from 'pixi.js';
 import { Spine, TextureAtlas } from 'pixi-spine';
 import * as v38 from '@pixi-spine/runtime-3.8';
 import * as v41 from '@pixi-spine/runtime-4.1';
 import type { ModelData } from '../../electron/models';
 
-async function texture(bytes: Uint8Array) {
+async function texture(bytes: Uint8Array, cover = false) {
   const img = new Image();
   const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)]));
   try {
     img.src = url;
     await img.decode();
+    // The bundled cover atlas uses 2024px coordinates for a 2048px texture.
+    // Pixi samples atlas rectangles in pixels, so align them before parsing.
+    if (cover && img.width === 2048 && img.height === 2048) {
+      const page = document.createElement('canvas');
+      page.width = page.height = 2024;
+      page.getContext('2d')!.drawImage(img, 0, 0, page.width, page.height);
+      return BaseTexture.from(page);
+    }
     return BaseTexture.from(img);
   } finally {
     URL.revokeObjectURL(url);
   }
 }
 
-export type FaceInput = (dt: number) => { x: number; y: number; lip: number; speaking: boolean };
+export type FaceInput = (dt: number) => GazeTarget & { lip: number; speaking: boolean };
 export async function openPortable(data: ModelData, canvas: HTMLCanvasElement, sample: FaceInput) {
   const textures = new Map<string, BaseTexture>();
   let app: Application<HTMLCanvasElement> | undefined;
@@ -34,7 +43,10 @@ export async function openPortable(data: ModelData, canvas: HTMLCanvasElement, s
     let names: string[] = [];
     let idle = '';
     if (data.pages && data.atlas) {
-      for (const [name, bytes] of Object.entries(data.pages)) textures.set(name, await texture(bytes));
+      for (const [name, bytes] of Object.entries(data.pages)) {
+        const cover = name === 'c830_cover_00.png' && /size:\s*2024,\s*2024/.test(data.atlas);
+        textures.set(name, await texture(bytes, cover));
+      }
       const atlas = new TextureAtlas(data.atlas, (name, done) => {
         const t = textures.get(name);
         if (!t) throw Error('图集缺少纹理 ' + name);
@@ -88,41 +100,17 @@ export async function openPortable(data: ModelData, canvas: HTMLCanvasElement, s
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(canvas.parentElement!);
-    const eyes = ['idle_lash_l_ball2', 'idle_lash_r_ball2', 'idle_lash_l_ball1_2', 'idle_lash_r_ball1_2'].map(
-      (n) => spine?.skeleton.findBone(n) as v41.Bone | undefined,
-    );
-    let gx = 0,
-      gy = 0,
-      speaking = false;
+    const gaze = new Gaze();
+    const cover = names.includes('cover_idle');
+    const eyes = (cover ? ['c_nec3', 'c_nec4'] : ['idle_lash_l_ball2', 'idle_lash_r_ball2'])
+      .map((name) => spine?.skeleton.findBone(name));
+    const irises = spine?.skeleton.slots.filter((slot) => /_lash_[lr]_ball/.test(slot.data.name)) ?? [];
+    let speaking = false;
     let speechTrack: ReturnType<Spine['state']['setAnimation']> | undefined;
-    if (spine && names.includes('talk_start')) {
-      const skeleton = spine.skeleton;
-      const update = skeleton.updateWorldTransform.bind(skeleton);
-      skeleton.updateWorldTransform = () => {
-        const saved = eyes.map((b) => b && [b.x, b.y]);
-        for (const b of eyes) {
-          if (b) {
-            b.x += gx * 1.8;
-            b.y += gy * 1.2;
-          }
-        }
-        update();
-        eyes.forEach((b, i) => {
-          const v = saved[i];
-          if (b && v) {
-            b.x = v[0];
-            b.y = v[1];
-          }
-        });
-      };
-    }
     app.ticker.add(() => {
       if (!spine) return;
       const dt = Math.min(0.09, (app?.ticker.deltaMS || 0) / 1000);
-      const face = sample(dt),
-        smooth = 1 - Math.exp(-dt * 10);
-      gx += (face.x - gx) * smooth;
-      gy += (face.y - gy) * smooth;
+      const face = sample(dt);
       if (names.includes('talk_start') && face.speaking !== speaking) {
         speaking = face.speaking;
         if (speaking) speechTrack = spine.state.setAnimation(1, 'talk_start', true);
@@ -134,6 +122,26 @@ export async function openPortable(data: ModelData, canvas: HTMLCanvasElement, s
       }
       if (speechTrack) speechTrack.alpha = Math.min(1, face.lip * 4.5);
       spine.update(dt);
+      const [left, right] = eyes;
+      if (!left || !right) return;
+      const rect = canvas.getBoundingClientRect();
+      const scale = spine.scale.x;
+      gaze.update(dt, face,
+        rect.left + spine.x + (left.matrix.tx + right.matrix.tx) * 0.5 * scale,
+        rect.top + spine.y + (left.matrix.ty + right.matrix.ty) * 0.5 * scale,
+        Math.abs(left.matrix.tx - right.matrix.tx) * scale,
+      );
+      // Pixi resets sprites to the bone matrix each frame. Mesh vertices are already
+      // in skeleton space. Translate only pupil and glint layers, never the eyelids.
+      for (const slot of irises) {
+        if (!slot.getAttachment()) continue;
+        const container = spine.slotContainers[slot.data.index];
+        const origin = slot.currentSprite ? slot.bone.matrix : null;
+        container.position.set(
+          (origin?.tx ?? 0) + gaze.x * (cover ? 5 : 7),
+          (origin?.ty ?? 0) - gaze.y * (cover ? 3 : 4),
+        );
+      }
     });
     return {
       names,
